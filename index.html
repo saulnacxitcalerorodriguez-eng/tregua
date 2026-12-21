@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TREGUA · Visor 3D</title>
+<meta name="description" content="Banco plegable con respaldo reclinable · Taller de Diseño I · ETSIDI">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_ES">
+<meta property="og:title" content="TREGUA · Visor 3D">
+<meta property="og:description" content="Banco plegable con respaldo reclinable · Taller de Diseño I · ETSIDI">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#22272b);--ink:light-dark(#111416,#eef1f3);--mute:light-dark(#5b646b,#9aa4ab);--acc:#e8251a;--line:light-dark(#c3cad0,#343b41)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:100vh}
+#stage{position:relative;min-height:60vh}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
+#hud{position:absolute;left:20px;top:18px;pointer-events:none}
+#hud h1{font-size:clamp(26px,3.4vw,42px)}
+#hud p{margin:6px 0 0;color:var(--mute);font-size:15px}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:22px 20px;display:flex;flex-direction:column;gap:20px}
+aside h2{font-size:15px;color:var(--mute);font-weight:600;margin-bottom:8px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;flex:1}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+#fold{background:var(--acc);border-color:var(--acc);color:#fff}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.big{font:700 44px/1 "Inter Tight",sans-serif}
+.big small{font-size:16px;color:var(--mute);font-weight:500}
+dl{display:grid;grid-template-columns:auto auto;gap:6px 14px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;text-align:right;font-weight:500}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#stage{min-height:62vh}aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<main>
+<section id="stage">
+  <canvas id="c" aria-label="Vista 3D del banco"></canvas>
+  <div id="load">Cargando modelo…</div>
+  <div id="hud"><h1 id="ttl">Banco A · plegable</h1><p>Arrastra para girar · rueda o pellizco para acercar</p></div>
+</section>
+<aside>
+  <div><h2>Banco</h2><div class="seg"><button id="bA" aria-pressed="true">A · plegable</button><button id="bB" aria-pressed="false">B · fijo</button></div></div>
+  <div>
+    <h2>Respaldo</h2>
+    <div class="big" id="ang">0°<small> plano</small></div>
+    <div class="seg" style="margin-top:10px"><button data-p="0">Plano</button><button data-p="1">30°</button><button data-p="2">45°</button></div>
+    <input id="pr" type="range" min="0" max="2" step="0.005" value="0" aria-label="Recorrido del respaldo">
+  </div>
+  <div><h2>Patas</h2><button id="fold">Plegar patas</button><p class="note" id="fnote">Primero baja el respaldo a plano; luego las patas giran hacia dentro y el banco apoya en sus 4 ruedas.</p></div>
+  <div><h2>Despiece</h2><input id="ex" type="range" min="0" max="1" step="0.01" value="0" aria-label="Despiece"></div>
+  <div><h2>Vista</h2><div class="seg"><button data-v="iso">3/4</button><button data-v="side">Lateral</button><button data-v="head">Cabecero</button><button data-v="low">Desde abajo</button></div></div>
+  <dl id="facts"></dl>
+</aside>
+</main>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+{
+const $=id=>document.getElementById(id);
+const FACTS={A:[['Asiento','450 mm'],['Respaldo 30° / 45°','724 / 831 mm'],['Plegado','136 mm de alto'],['Peso','18,7 kg'],['Tableros','1 de 2500×1220×18'],['Material','230 € (171 € en lote de 10)']],
+ B:[['Estructura','fija, sin piezas móviles'],['Respaldo','30° / 45°'],['Tableros','1 de 2500×1220×18'],['Material','188 € (149 € en lote de 10)']]};
+const canvas=$('c'),stage=$('stage');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(32,1,10,40000);
+const ctl=new OrbitControls(cam,canvas);ctl.enableDamping=true;ctl.target.set(0,150,0);
+scene.add(new THREE.HemisphereLight(0xffffff,0x9a8f80,1.6));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(-1500,3000,2200);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-1800,right:1800,top:1800,bottom:-1800,near:100,far:8000});sun.shadow.bias=-0.0004;scene.add(sun);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(12000,12000),new THREE.ShadowMaterial({opacity:.22}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const root=new THREE.Group();root.rotation.x=-Math.PI/2;scene.add(root);
+const MAT={wood:new THREE.MeshStandardMaterial({color:0xe6cfa6,roughness:.8,flatShading:true}),
+ acc:new THREE.MeshStandardMaterial({color:0xb27845,roughness:.8,flatShading:true}),
+ dark:new THREE.MeshStandardMaterial({color:0x3a3a3e,roughness:.6,flatShading:true}),
+ edge:new THREE.LineBasicMaterial({color:0x2e2924})};
+const matFor=n=>/^(Brazo|Travesano puntal)/.test(n)?MAT.acc:/^Rueda/.test(n)?MAT.dark:MAT.wood;
+const dec=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new Float32Array(u.buffer)};
+let D,B={},cur='A',st={p:0,f:0,ex:0},tgt={p:0,f:0};
+function build(k){
+  const d=D[k],g=new THREE.Group();
+  const meshes=d.parts.map(pt=>{const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(dec(pt.g),3));geo.computeVertexNormals();
+    const m=new THREE.Mesh(geo,matFor(pt.n));m.castShadow=m.receiveShadow=true;m.matrixAutoUpdate=false;
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo,25),MAT.edge));g.add(m);return m});
+  g.position.set(-950,-275,-d.floor);g.visible=false;root.add(g);
+  return {d,g,meshes};
+}
+const M=new THREE.Matrix4();
+function apply(){
+  const b=B[cur],d=b.d,n=d.parts.length;
+  let arr,w,a0,a1;
+  if(cur==='A'&&st.f>0){const x=st.f*(d.fold.length-1),i=Math.min(Math.floor(x),d.fold.length-2);w=x-i;a0=d.fold[i];a1=d.fold[i+1]}
+  else{const p=st.p,n1=d.n1,L=d.path.length-1;let x=p<=1?p*n1:n1+(p-1)*(L-n1);x=Math.min(Math.max(x,0),L);const i=Math.min(Math.floor(x),L-1);w=x-i;a0=d.path[i];a1=d.path[i+1]}
+  const e=d.explode;
+  b.meshes.forEach((m,k)=>{const o=12*k,v=j=>a0[o+j]*(1-w)+a1[o+j]*w;
+    M.set(v(0),v(1),v(2),v(9)+e[3*k]*st.ex, v(3),v(4),v(5),v(10)+e[3*k+1]*st.ex, v(6),v(7),v(8),v(11)+e[3*k+2]*st.ex, 0,0,0,1);m.matrix.copy(M);m.matrixWorldNeedsUpdate=true});
+  const deg=st.p<=1?30*st.p:30+15*(st.p-1);
+  $('ang').innerHTML=Math.round(deg)+'°<small> '+(st.p<0.02?'plano':st.p>1.98?'reclinado':Math.abs(st.p-1)<.02?'medio':'en recorrido')+'</small>';
+}
+function show(k){
+  cur=k;for(const key in B)B[key].g.visible=key===k;
+  $('bA').setAttribute('aria-pressed',k==='A');$('bB').setAttribute('aria-pressed',k==='B');
+  $('ttl').textContent=k==='A'?'Banco A · plegable':'Banco B · fijo (estilo Enzo Mari)';
+  $('fold').disabled=k!=='A';$('fnote').textContent=k==='A'?'Primero baja el respaldo a plano; luego las patas giran hacia dentro y el banco apoya en sus 4 ruedas.':'El banco B tiene estructura fija: no se pliega.';
+  if(k==='B'){st.f=tgt.f=0}
+  $('facts').innerHTML=FACTS[k].map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('');
+  setFoldLabel();apply();
+}
+function setFoldLabel(){$('fold').textContent=tgt.f>0.5?'Desplegar patas':'Plegar patas'}
+const VIEWS={iso:[2300,1500,2600],side:[0,500,3600],head:[3200,1300,900],low:[1800,-900,2300]};
+function view(v){const p=VIEWS[v];cam.position.set(...p);ctl.target.set(0,150,0);ctl.update()}
+let queue=[];
+function goP(p){if(tgt.f>0||st.f>0){queue=[()=>{tgt.f=0},()=>{tgt.p=p}]}else tgt.p=p}
+$('bA').onclick=()=>show('A');$('bB').onclick=()=>show('B');
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>goP(+b.dataset.p));
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>view(b.dataset.v));
+$('pr').oninput=e=>{if(st.f>0)return;tgt.p=st.p=+e.target.value;apply()};
+$('ex').oninput=e=>{st.ex=+e.target.value;apply()};
+$('fold').onclick=()=>{if(tgt.f>0.5){tgt.f=0}else if(st.p>0.01){queue=[()=>{tgt.p=0},()=>{tgt.f=1}]}else tgt.f=1;setFoldLabel()};
+function resize(){const r=stage.getBoundingClientRect();renderer.setSize(r.width,r.height,false);cam.aspect=r.width/Math.max(r.height,1);cam.updateProjectionMatrix()}
+const ro=new ResizeObserver(resize);ro.observe(stage);
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tick(){
+  requestAnimationFrame(tick);
+  if(D){let moved=false;
+    for(const k of['p','f']){const dlt=tgt[k]-st[k];if(Math.abs(dlt)>1e-4){const s=reduce?Math.abs(dlt):(k==='p'?0.012:0.012);st[k]+=Math.sign(dlt)*Math.min(Math.abs(dlt),s);moved=true}}
+    if(!moved&&queue.length){queue.shift()();setFoldLabel()}
+    if(moved){$('pr').value=st.p;apply()}
+    if(cur==='A')ground.position.y=0;
+  }
+  ctl.update();renderer.render(scene,cam);
+}
+view('iso');resize();tick();
+fetch('viewer_data.json').then(async r=>{
+  const total=+r.headers.get('Content-Length')||0,rd=r.body.getReader();let got=0,chunks=[];
+  for(;;){const {done,value}=await rd.read();if(done)break;chunks.push(value);got+=value.length;$('load').textContent='Cargando modelo… '+Math.round(got/1024)+' KB'+(total?' de '+Math.round(total/1024):'')}
+  const txt=new TextDecoder().decode(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+  D=JSON.parse(txt);B.A=build('A');B.B=build('B');$('load').remove();show('A');
+}).catch(()=>{$('load').textContent='No se pudo cargar el modelo.'});
+}
+</script>
+</body>
+</html>
